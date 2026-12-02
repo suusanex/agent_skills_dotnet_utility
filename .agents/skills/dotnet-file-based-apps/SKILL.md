@@ -115,4 +115,6 @@ SDK 11 の `#:package`、`#:project`、`#:ref` には、パスやパッケージ
 | 整形（SDK 11） | `dotnet format app.cs` | 入口のファイルを指定して整形する。 |
 | プロジェクト形式への移行 | `dotnet project convert app.cs` | 利用者が変換を希望した場合に使う。元ファイルを残し、同名ディレクトリにソースのコピーと `.csproj` を作る。 |
 
+Native AOT の発行には OS ごとのネイティブツールチェーンが必要。Windows では Visual Studio 2022 以降の「C++ によるデスクトップ開発」を既定コンポーネントとともに用意する。[Native AOT の前提条件](https://learn.microsoft.com/en-us/dotnet/core/deploying/native-aot/#prerequisites)
+
 SDK 11 の CLI は、変更のないアプリを起動するときに Native AOT の CLI 経路から既存ビルド出力を再利用できる。リポジトリで SDK の artifacts レイアウトを有効にしている場合、出力はその artifacts ディレクトリに置かれる。場所を固定して受け渡すときは `-o` で指定する。[CLI リファレンス](https://learn.microsoft.com/en-us/dotnet/core/sdk/file-based-apps#cli-commands) · [SDK 11 のビルド出力再利用](https://learn.microsoft.com/en-us/dotnet/core/whats-new/dotnet-11/sdk#file-based-apps-reuse-native-aot-build-outputs)
