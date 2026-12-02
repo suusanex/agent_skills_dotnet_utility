@@ -1,9 +1,8 @@
 ---
 name: dotnet-file-based-apps
 description: >
-  File-based apps（.cs ファイルを dotnet で直接ビルド/実行する形式）を作成・修正するときに使う。
-  File-based apps / File-based App / run C# file directly / #:-directives / #:package / #:include / dotnet run file.cs / dotnet publish file.cs の話題に反応してロードする。
-  ルール: 1) NuGet 参照は必ず「#:package」で書く 2) .csproj は作らない（作成提案もしない） 3) 複数ファイル化は .NET 11 SDK 以降でのみ使う。
+  C# の File-based apps を .csproj を作らず作成・修正・ビルド・実行するときに使う。
+  dotnet run --file、#:package、#:include によるファイル分割、#:ref によるライブラリ参照について、使用 SDK に合った記法を選ぶ。
 argument-hint: "[target.cs] [やりたいこと] [必要なNuGetパッケージ]"
 user-invokable: true
 disable-model-invocation: false
@@ -13,91 +12,107 @@ disable-model-invocation: false
 # Source: https://github.com/suusanex/agent_skills_dotnet_utility
 ---
 
-# File-based apps Skill
+# File-based apps
 
-## 0) 参照元（最重要）
-- 主要な文法・CLI 操作・適用 SDK は、公式ドキュメントに集約されている  
-  https://learn.microsoft.com/en-us/dotnet/core/sdk/file-based-apps
-- 複数ファイル対応（`#:include`）は、.NET 11 Preview 3 の公式リリースノートに記載されている  
-  https://github.com/dotnet/core/blob/main/release-notes/11.0/preview/preview3/sdk.md#file-based-apps-can-be-split-across-files
+## 作業前に SDK を確認する
 
-このスキルは「上記ドキュメントの内容を逸脱しない」ことを第一優先にする。
+File-based apps は、入口の C# ファイルを指定してビルド・実行する形式。新しい `.csproj` は作らない。コマンドを実行するディレクトリで `dotnet --version` を確認し、配布する場合は利用者の SDK でも読める記法を選ぶ。`global.json` は使用 SDK の選択に、`#:property TargetFramework=net10.0` はコンパイル対象に効く。
 
-補足:
-- 正式名称は File-based apps とし、バージョン番号を名称に含めない
-- 機能の利用前提は .NET 10 SDK 以降とする
+| 使用する正式版 SDK | 選べる構成 |
+| --- | --- |
+| 10.0.100 ～ 10.0.2xx | C# ソースは入口の 1 ファイルにまとめる。既存プロジェクトは `#:project` で参照できる。 |
+| 10.0.300 以降の 10 系 | `#:include` でソースやリソースを取り込める。 |
+| 11.0.100 以降の 11 系 | 上記に加え、`#:ref` で別の File-based app を参照できる。`#:include` でコンパイル済み DLL も参照できる。 |
 
-## 1) 絶対に守るルール（よくミスる所）
-### 1-1) NuGet パッケージ参照は `#:package` だけ
-- 例（OK）:
-  - `#:package Newtonsoft.Json`
-  - `#:package Serilog@3.1.1`
-  - `#:package Spectre.Console@*`
-- 禁止（混同しやすいので絶対に出さない）:
-  - csproj の `<PackageReference .../>`
-  - `#r "nuget: ..."`（C# scripting系の書き方）
-  - `dotnet add package ...` を前提にした説明
+互換性が不明なら、まず 1 ファイルで書く。SDK 11 のプレビューを対象にする場合、ソースの `#:include` が入ったのは Preview 3。後続の機能を使う場合は個別の対応を確認する。[File-based apps](https://learn.microsoft.com/en-us/dotnet/core/sdk/file-based-apps) · [Preview 3 リリースノート](https://github.com/dotnet/core/blob/main/release-notes/11.0/preview/preview3/sdk.md#file-based-apps-can-be-split-across-files)
 
-### 1-2) `.csproj` は作らない
-- File-based apps は C# ファイル先頭の `#:` ディレクティブで構成を記述する方式
-- 出力として `.csproj` の生成・追加を提案しない
-- ただし、ユーザーが「プロジェクト形式へ変換したい」「.csproj にしたい」のように変換意思を明確に表現した場合のみ、公式の変換コマンドの存在を示す（勝手に変換はしない）
+## 入口ファイルと依存関係
 
-### 1-3) ファイル構成は SDK バージョンで分岐する
-- 基本方針は 1 ファイル完結とする
-- ただし、共通ロジックを複数のスクリプトで使い回すべき場合は、.NET 11 SDK 以降（Preview 含む）が利用可能な環境に限って `#:include` を使った複数ファイル構成を許可する
-- 実装環境で .NET 11 SDK 以降が使えない、または使用可否を確認できない場合は、1 ファイル原則のまま実装する
-- 複数ファイル化は、重複する共通ロジックの切り出しが主目的である場合に限る。不要な分割は避ける
+最小の `app.cs` は次の 1 行。設定が必要になったら、各 `#:` ディレクティブを `using` や実行文より前に、1 行に 1 つずつ置く。
 
-## 2) 正しい実行・ビルド確認のやり方
-### 2-1) 実行（正）
-- 基本:
-  - `dotnet run file.cs`
-- カレントに既存の `.csproj` がある場合の誤動作回避（優先推奨）:
-  - `dotnet run --file file.cs`
+```csharp
+Console.WriteLine("Hello!");
+```
 
-### 2-2) 動かさずに「ビルド確認だけ」したい（正）
-- `dotnet publish file.cs`
-  - 実行はしない。ビルド/発行が通ることを確認する用途に使う
+| 用途 | 記法と選び方 |
+| --- | --- |
+| NuGet パッケージ | `#:package Serilog@3.1.1` のようにバージョンを指定する。`#:package Serilog` と省略できるのは、中央パッケージ管理が有効で `Directory.Packages.props` に対応するバージョンがある場合。`@*` は更新を許す場合に使う。 |
+| 既存プロジェクト | `#:project ../Shared/Shared.csproj`。プロジェクトを含むディレクトリも指定できる。 |
+| SDK の種類 | 既定は `Microsoft.NET.Sdk`。ASP.NET Core を使う場合は `#:sdk Microsoft.NET.Sdk.Web`。 |
+| MSBuild プロパティ | 例は `#:property PublishAot=false`。SDK 11 では空白を含む値を `#:property AssemblyTitle="Report Tool"` と書ける。プロパティ名に `:` は使えない。 |
 
-## 3) 生成するときの作法（Copilot の手順）
-1. まず「対象は File-based app で、csproj は作らない」ことを宣言してから作業する
-2. 正式名称は File-based apps とし、バージョン番号を名称に含めない
-3. 実装前に、複数ファイルを使ってよいかを SDK 条件で判定する
-4. .NET 11 SDK 以降（Preview 含む）が使えると明確な場合だけ、必要に応じて `#:include` による複数ファイル構成を使う
-5. 上記条件を満たさない場合、生成物は原則 **1ファイル（target.cs）** にまとめる
-6. `#:` ディレクティブは **C# ファイルの先頭**にまとめて配置する
-7. NuGet が必要なら必ず `#:package` を使い、可能ならバージョンも明示して再現性を上げる
-8. ユーザーの希望がなければ、実行コマンドは `dotnet run --file target.cs` を提示する
-9. 「ビルド確認だけ」と言われたら `dotnet publish target.cs` を提示する
+NuGet 参照はソース内では常に `#:package` を使う。SDK 11 では CLI からも編集できる。例えば `dotnet package add Serilog@3.1.1 --file app.cs` は入口にディレクティブを追加する。同じ場所や親ディレクトリにある `Directory.Build.props`、`Directory.Build.targets`、`Directory.Packages.props`、`nuget.config` もビルドや復元に影響する。[公式のディレクティブ一覧](https://learn.microsoft.com/en-us/dotnet/core/sdk/file-based-apps#supported-directives)
 
-## 4) ミニ雛形（例）
-> 必要に応じてディレクティブ行を増減してよい（ただし NuGet 参照は `#:package` 固定）
+## ソースを分割する
 
-### 4-1) 標準形（.NET 10 SDK 以降 / 1 ファイル）
+複数ファイルの例では入口の先頭に shebang を置き、ツールが入口を識別できるようにする。Unix で直接起動する場合は LF・BOM なしで保存し、実行権限を付ける。[CA2266](https://learn.microsoft.com/en-us/dotnet/fundamentals/code-analysis/quality-rules/ca2266)
 
-#:property TargetFramework=net10.0
-// #:package Spectre.Console@*
+### 同じアセンブリに取り込む（SDK 10.0.300 / 11）
 
-using System;
+入口以外の隣接する `.cs` は自動では取り込まれない。次の 2 ファイルを配置し、`dotnet run --file app.cs -- Ada` を実行すると `Hello, Ada!` と表示する。
 
-Console.WriteLine("Hello, file-based app!");
+**app.cs**
 
-### 4-2) 複数ファイル形（.NET 11 SDK 以降のみ）
+```csharp
+#!/usr/bin/env -S dotnet --
+#:include shared/Greeting.cs
 
-target.cs:
+Console.WriteLine(Greeting.For(args.FirstOrDefault() ?? "world"));
+```
 
-#:property TargetFramework=net10.0
-#:include helpers.cs
+**shared/Greeting.cs**
 
-Console.WriteLine(Helpers.GetMessage());
-
-helpers.cs:
-
-internal static class Helpers
+```csharp
+internal static class Greeting
 {
-  public static string GetMessage() => "Hello from shared helper!";
+    public static string For(string name) => $"Hello, {name}!";
 }
+```
 
-この形式は、実装環境で .NET 11 SDK 以降（Preview 含む）が利用可能だと確認できた場合だけ使う。
-確認できない場合は、`helpers.cs` の内容も `target.cs` に戻して 1 ファイルで実装する。
+- トップレベルの実行文は入口に置く。取り込む側と同じコンパイルに入るため、補助型は `internal` でも使える。
+- パスのほか、`#:include shared/**/*.cs` や `#:include $(MSBuildProjectName).*.cs` も使える。glob を使うと File-based apps のビルドキャッシュが無効になる。対象が固定なら個別のパスを指定する。
+- SDK は拡張子から MSBuild 項目を決める。`.cs` は `Compile`、`.resx` は `EmbeddedResource`、`.json` は `None`、`.razor` は `Content`。SDK 11 の `#:include libs/Shared.dll` は `Reference` になる。
+- SDK 11 では、入口と取り込み先に同じ SDK・プロパティ・パッケージ指定があっても値が一致すれば共有できる。値が食い違う場合は参照元と共通ファイルの設定をそろえる。[SDK 11 の変更点](https://learn.microsoft.com/en-us/dotnet/core/whats-new/dotnet-11/sdk#include-dlls-in-file-based-apps)
+
+### 別のアセンブリとして参照する（SDK 11）
+
+ライブラリに独自のビルド設定や公開 API を持たせる場合は `#:ref` を使う。次の 2 ファイルを同じディレクトリに置き、`dotnet run --file app.cs` を実行すると `42` を表示する。
+
+**app.cs**
+
+```csharp
+#!/usr/bin/env -S dotnet --
+#:ref Numbers.cs
+
+Console.WriteLine(Numbers.Double(21));
+```
+
+**Numbers.cs**
+
+```csharp
+#:property OutputType=Library
+
+public static class Numbers
+{
+    public static int Double(int value) => value * 2;
+}
+```
+
+`OutputType=Library` を置くのはエントリーポイントのない参照先。入口から使う型・メンバーを `public` にする。`dotnet reference add --file app.cs Numbers.cs` でも同じ参照を追加できる。参照先が `.csproj` なら CLI は `#:project` を追加する。
+
+SDK 11 の `#:package`、`#:project`、`#:ref` には、パスやパッケージ指定の後ろに MSBuild メタデータを `Name=Value` 形式で追記できる。例えば `#:ref Numbers.cs Aliases=Calc` と書いた場合、入口側で `extern alias Calc;` を宣言し、`Calc::Numbers.Double(21)` で呼ぶ。複数のメタデータは空白で区切り、空白を含む値は二重引用符で囲む。[SDK 11 のメタデータ構文](https://learn.microsoft.com/en-us/dotnet/core/whats-new/dotnet-11/sdk#quoted-values-and-item-metadata-in-file-based-directives)
+
+## 目的別の CLI
+
+| 目的 | コマンド | 動作 |
+| --- | --- | --- |
+| 実行 | `dotnet run --file app.cs -- arg1 arg2` | `--` 以降をアプリに渡す。`dotnet run app.cs` はカレントにプロジェクトがあると、そちらを起動して `app.cs` を引数に渡すため、入口は `--file` で明示する。 |
+| コンパイルの確認 | `dotnet build app.cs` | アプリを実行せずビルドする。通常は依存関係も復元する。 |
+| 復元のみ | `dotnet restore app.cs` | パッケージの解決を単独で確認する。 |
+| 配布用の発行 | `dotnet publish app.cs -o ./out` | 既定で Native AOT を使う。AOT が不要なら入口に `#:property PublishAot=false` を置く。 |
+| .NET ツールのパッケージ化 | `dotnet pack app.cs` | 既定で `PackAsTool=true`。 |
+| ビルド結果の削除 | `dotnet clean app.cs` | 指定したアプリのビルド出力を消す。 |
+| 整形（SDK 11） | `dotnet format app.cs` | 入口のファイルを指定して整形する。 |
+| プロジェクト形式への移行 | `dotnet project convert app.cs` | 利用者が変換を希望した場合に使う。元ファイルを残し、同名ディレクトリにソースのコピーと `.csproj` を作る。 |
+
+SDK 11 の CLI は、変更のないアプリを起動するときに Native AOT の CLI 経路から既存ビルド出力を再利用できる。リポジトリで SDK の artifacts レイアウトを有効にしている場合、出力はその artifacts ディレクトリに置かれる。場所を固定して受け渡すときは `-o` で指定する。[CLI リファレンス](https://learn.microsoft.com/en-us/dotnet/core/sdk/file-based-apps#cli-commands) · [SDK 11 のビルド出力再利用](https://learn.microsoft.com/en-us/dotnet/core/whats-new/dotnet-11/sdk#file-based-apps-reuse-native-aot-build-outputs)
